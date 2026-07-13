@@ -22,12 +22,17 @@ the IDE gets type completion; the Python deps live inside the ETL image.
 
 ## Services
 
-| Service     | Stack  | Role                                      | Started by `up`?     |
-|-------------|--------|-------------------------------------------|----------------------|
-| `pg`        | —      | Postgres + pgvector (vector store)        | yes                  |
-| `astro-ui`  | Node   | Astro UI + RAG `/api/chat` (Claude)       | yes                  |
-| `crawler`   | Python | crawl -> `data/raw/`                      | no — run on demand   |
-| `processor` | Python | extract + chunk + embed -> pg             | no — run on demand   |
+| Service      | Stack  | Role                                          | Started by `up`?     |
+|--------------|--------|-----------------------------------------------|----------------------|
+| `pg`         | —      | Postgres + pgvector (vector store)            | yes                  |
+| `embeddings` | —      | local TEI (multilingual-e5-base, 768-dim)     | yes                  |
+| `astro-ui`   | Node   | Astro UI + RAG `/api/chat` (Claude)           | yes                  |
+| `crawler`    | Python | crawl -> `data/raw/`                          | no — run on demand   |
+| `processor`  | Python | extract + chunk + embed -> pg                 | no — run on demand   |
+
+Embeddings are generated **locally** by the `embeddings` service (OpenAI-compatible
+API); both `processor` (ingest) and `astro-ui` (query) call it. First boot
+downloads the model (~1.1 GB) into the `tei-data` volume; it's cached afterwards.
 
 `crawler`/`processor` are in the `etl` compose profile, so they don't start with
 `up`; run them one-shot with `docker compose run`.
@@ -35,7 +40,7 @@ the IDE gets type completion; the Python deps live inside the ETL image.
 ## Setup
 
 ```
-cp infra/.env.example infra/.env          # then set ANTHROPIC_API_KEY, OPENAI_API_KEY, SITE_URL
+cp infra/.env.example infra/.env          # then set ANTHROPIC_API_KEY, SITE_URL (embeddings are local, no key)
 docker compose -f infra/docker-compose.yml build
 ```
 

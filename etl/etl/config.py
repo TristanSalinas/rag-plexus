@@ -18,13 +18,15 @@ def _get(name: str, default: str | None = None, *, required: bool = False) -> st
 @dataclass(frozen=True)
 class Settings:
     database_url: str
-    openai_api_key: str
     site_url: str
     crawl_max_depth: int
     crawl_max_pages: int
     data_dir: str
-    embed_model: str = "text-embedding-3-small"
-    embed_dim: int = 1536
+    # Local TEI service (OpenAI-compatible). Model is served by the container;
+    # the id here is what we pass as `model` in the embeddings request.
+    embeddings_url: str
+    embed_model: str = "intfloat/multilingual-e5-base"
+    embed_dim: int = 768
 
     @property
     def raw_dir(self) -> str:
@@ -35,17 +37,16 @@ class Settings:
         return os.path.join(self.data_dir, "chunks.jsonl")
 
 
-def load_settings(*, require_site: bool = False, require_openai: bool = False) -> Settings:
+def load_settings(*, require_site: bool = False) -> Settings:
     """Load settings from the environment.
 
-    `require_site` / `require_openai` fail fast for the steps that need them
-    (crawler needs SITE_URL; embed needs OPENAI_API_KEY).
+    `require_site` fails fast for the crawler, which needs SITE_URL.
     """
     return Settings(
         database_url=_get("DATABASE_URL", required=True),
-        openai_api_key=_get("OPENAI_API_KEY", required=require_openai),
         site_url=_get("SITE_URL", required=require_site),
         crawl_max_depth=int(_get("CRAWL_MAX_DEPTH", "3")),
         crawl_max_pages=int(_get("CRAWL_MAX_PAGES", "200")),
         data_dir=_get("DATA_DIR", "/data"),
+        embeddings_url=_get("EMBEDDINGS_URL", "http://embeddings:8080/v1"),
     )

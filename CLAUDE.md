@@ -8,13 +8,13 @@ Build a RAG chatbot that answers questions based on the crawled content of a web
 - Crawler: Playwright for Python (target site may have JS-rendered pages). Check for `sitemap.xml` first and prefer it over link-following.
 - Extraction: trafilatura (Python) — strip boilerplate, keep main content.
 - Chunking: header-aware splitting, ~200–500 tokens per chunk, ~15% overlap, using `tiktoken` for accurate token counts.
-- Embeddings: OpenAI `text-embedding-3-small` (1536-dim), via the `openai` Python SDK.
-- DB writes: `psycopg` + `pgvector` (Python), upsert into the `chunks` table.
+- Embeddings: **local** `intfloat/multilingual-e5-base` (768-dim) served by a TEI `embeddings` service (OpenAI-compatible); called via the `openai` Python SDK with `base_url=EMBEDDINGS_URL`. e5 requires prefixes: embed passages as `"passage: " + text`.
+- DB writes: `psycopg` + `pgvector` (Python), upsert into the `chunks` table (`vector(768)`).
 
 **Web tier (Node/Astro) — `ui/`, the `astro-ui` service:**
 - Astro with `output: 'server'` and the Node adapter; TypeScript throughout.
-- Retrieval: `pg` + `pgvector` (Node) vector search; query embedding via `openai` (Node).
-- Generation: Claude API (`claude-sonnet-4-6`) via `@anthropic-ai/sdk`, streamed responses.
+- Retrieval: `pg` + `pgvector` (Node) vector search; query embedded via the same local TEI service (`openai` SDK, `base_url=EMBEDDINGS_URL`), embedding queries as `"query: " + text`.
+- Generation: Claude API (`claude-sonnet-5`) via `@anthropic-ai/sdk`, streamed responses.
 - Chat UI: a single interactive React island, loaded with `client:load`.
 
 **Shared:** Postgres + pgvector via Docker (`vector(1536)` column). Each stack has its own dependency set (Python deps in the image; Node `node_modules` under `ui/`) — nothing shared.
@@ -25,15 +25,17 @@ All secrets and site config live in `infra/.env` (never hardcoded). Create `infr
 
 ```
 ANTHROPIC_API_KEY=
-OPENAI_API_KEY=
+EMBEDDINGS_URL=http://localhost:8080/v1
 POSTGRES_USER=rag
 POSTGRES_PASSWORD=rag
 POSTGRES_DB=rag
 DATABASE_URL=postgresql://rag:rag@localhost:5432/rag
 SITE_URL=
 CRAWL_MAX_DEPTH=3
-CRAWL_MAX_PAGES=200
+CRAWL_MAX_PAGES=0   # 0 = no cap (all in-domain pages)
 ```
+
+Embeddings run locally (no `OPENAI_API_KEY` needed) via a TEI `embeddings` service; only Claude generation needs a key.
 
 `SITE_URL` is the target website to crawl — read it from the environment in `etl/etl/crawl.py`, never hardcode it. Fail fast with a clear error if it's missing when the crawler runs.
 
@@ -56,7 +58,7 @@ etl/                       # Python ETL (its OWN pyproject.toml; deps installed 
   pyproject.toml
   etl/                     # config.py, db.py, crawl.py, extract.py, chunk.py, embed.py, process.py
 infra/                     # ops: compose, env, docs, pg init
-  docker-compose.yml       # services: pg, astro-ui, crawler, processor
+  docker-compose.yml       # services: pg, embeddings (TEI), astro-ui, crawler, processor
   .env / .env.example      # secrets + config for tooling/containers
   docker/init-db/          # pgvector extension bootstrap
   docs/                    # documentation
@@ -76,13 +78,13 @@ Scaffold both stacks (`ui/` Astro + `etl/` Python), the 4-service compose, `infr
 Implement `etl/etl/crawl.py` (`crawler` service), reading the target URL from `SITE_URL`. Respect `robots.txt`, stay within the target domain, dedupe URLs, respect `CRAWL_MAX_DEPTH`/`CRAWL_MAX_PAGES`. Save raw HTML + URL + timestamp to `data/raw/`. Run `docker compose run --rm crawler` and show a summary of pages found.
 
 ### Phase 2 — Extraction + chunking
-Implement `etl/etl/extract.py` (trafilatura) and `etl/etl/chunk.py`. Strip nav/footer/ads, keep main content only. Chunk with header-awareness, attach `{url, title, section, chunkIndex}` metadata. Output `data/chunks.jsonl`. Show 5 sample chunks to sanity-check quality before embedding.
+Implement `etl/etl/extract.py` (trafilatura) and `etl/etl/chunk.py`. Strip nav/footer/ads, keep main content only. Chunk with header-awareness, attach `{url, title, section, chunkIndex}` metadata. Output `data/chunks.jsonl`. Show 5 sample chunks to sanity-check quality before embedding. The `processor` must run extract+chunk **without** embedding (a `--steps` flag or equivalent) so this review gate works. Keep chunks well under the e5 **512-token** input limit (target ~200–450).
 
 ### Phase 3 — Embedding + vector store
-Implement `etl/etl/embed.py`, wired into the `processor` service, to batch-embed chunks and upsert into pg with metadata. Include a content hash per page so re-crawls only re-embed changed content. Run a test similarity query manually and show the results.
+Implement `etl/etl/embed.py`, wired into the `processor` service, to batch-embed chunks (via the local TEI service; prefix passages with `"passage: "`) and upsert into pg with metadata. Add a **cosine** pgvector index (`vector_cosine_ops`, HNSW) so retrieval uses `<=>`. Include a content hash per page so re-crawls only re-embed changed content (delete a page's old chunks before re-inserting). Run a test similarity query manually and show the results.
 
 ### Phase 4 — Retrieval + generation logic
-Write `ui/src/lib/retrieval.ts` (embed query → vector search top-k 6) and `ui/src/lib/prompt.ts` (system prompt instructing Claude to answer only from provided context, always cite source URLs, and explicitly say when the context doesn't cover the question). Combine into a `getAnswer(query)` function.
+Write `ui/src/lib/retrieval.ts` (embed query via the local TEI service, prefixing with `"query: "` → cosine `<=>` vector search top-k 6) and `ui/src/lib/prompt.ts` (system prompt instructing Claude to answer only from provided context, always cite source URLs, and explicitly say when the context doesn't cover the question). Combine into a `getAnswer(query)` function. (Confirm the Claude model id before wiring generation.)
 
 ### Phase 5 — API route
 Write `ui/src/pages/api/chat.ts` as a POST endpoint using `getAnswer`, streaming the response back to the client. Add input validation and error handling. Test with `curl` before touching the UI.
@@ -91,10 +93,10 @@ Write `ui/src/pages/api/chat.ts` as a POST endpoint using `getAnswer`, streaming
 Build the `ChatWidget` island: message list, input box, streaming response display, source links shown under each answer. Wire it into `index.astro`.
 
 ### Phase 7 — Refresh pipeline
-Add a way to re-run the full pipeline (crawl → extract → chunk → embed) that skips unchanged pages via the content hash. A documented npm script is fine — doesn't need to be a hosted cron yet.
+Add a way to re-run the full pipeline (crawl → extract → chunk → embed) that skips unchanged pages via the content hash. A documented sequence of `docker compose run --rm crawler && … processor` (or a small helper script in `infra/`) is fine — doesn't need to be a hosted cron yet.
 
 ## Notes for the agent
 
-- Never hardcode the site URL or any API keys anywhere in source — always read from `.env`.
+- Never hardcode the site URL or any API keys anywhere in source — always read from the environment (`infra/.env`).
 - Keep each phase's output reviewable (sample data, test queries, curl output) before moving to the next phase.
 - Prefer simple, debuggable code over heavy framework abstraction (e.g. no LangChain/LlamaIndex needed — plain calls to the SDKs are enough at this scale).

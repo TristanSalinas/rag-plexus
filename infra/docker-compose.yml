@@ -19,6 +19,8 @@ x-etl: &etl
     - .env
   environment:
     - DATABASE_URL=postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@pg:5432/${POSTGRES_DB:-rag}
+    - EMBEDDINGS_URL=http://embeddings:8080/v1
+    - TIKTOKEN_CACHE_DIR=/data/.tiktoken   # cache the BPE vocab once (persisted via the data volume)
   volumes:
     - ../etl:/app          # live code (deps are installed in the image)
     - ../data:/data        # crawler writes raw/, processor reads it + writes chunks.jsonl
@@ -42,6 +44,27 @@ services:
       timeout: 5s
       retries: 10
 
+  embeddings:
+    # Local embedding server (OpenAI-compatible /v1/embeddings). Keyless.
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.6
+    # --auto-truncate: e5-base caps inputs at 512 tokens and our chunker counts
+    # with tiktoken (a different tokenizer), so truncate rather than error on the
+    # occasional oversized chunk. Chunks are still sized well under the limit.
+    command: ["--model-id", "intfloat/multilingual-e5-base", "--port", "8080", "--auto-truncate"]
+    ports:
+      - "8080:8080"
+    volumes:
+      - tei-data:/data      # model weights cache (downloaded on first start)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # First boot downloads the model (~1.1GB); during start_period failing
+      # checks keep the container "starting" (dependents wait) rather than
+      # flipping it "unhealthy". Generous to tolerate a slow initial download.
+      start_period: 1200s
+
   astro-ui:
     build:
       context: ../ui
@@ -49,11 +72,14 @@ services:
     depends_on:
       pg:
         condition: service_healthy
+      embeddings:
+        condition: service_healthy
     env_file:
       - .env
     environment:
-      # Service-DNS host overrides the localhost DATABASE_URL in .env (host-only).
+      # Service-DNS hosts override the localhost values in .env (host-only).
       - DATABASE_URL=postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@pg:5432/${POSTGRES_DB:-rag}
+      - EMBEDDINGS_URL=http://embeddings:8080/v1
       - HOST=0.0.0.0
     ports:
       - "4321:4321"
@@ -72,7 +98,10 @@ services:
     depends_on:
       pg:
         condition: service_healthy
+      embeddings:
+        condition: service_healthy
     command: ["python", "-m", "etl.process"]
 
 volumes:
   pg-data:
+  tei-data:

@@ -8,9 +8,9 @@ from __future__ import annotations
 import psycopg
 from pgvector.psycopg import register_vector
 
-# Must match the OpenAI embedding model dimension (text-embedding-3-small = 1536)
+# Must match the embedding model dimension (intfloat/multilingual-e5-base = 768)
 # and Settings.embed_dim.
-EMBED_DIM = 1536
+EMBED_DIM = 768
 
 _TABLE_SQL = f"""
 CREATE TABLE IF NOT EXISTS chunks (
@@ -42,3 +42,12 @@ def connect(database_url: str) -> psycopg.Connection:
 
 def ensure_schema(conn: psycopg.Connection) -> None:
     conn.execute(_TABLE_SQL)
+
+
+def ensure_index(conn: psycopg.Connection) -> None:
+    """Cosine HNSW index for approximate nearest-neighbour search (e5 -> cosine,
+    queried with the `<=>` operator)."""
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw "
+        "ON chunks USING hnsw (embedding vector_cosine_ops)"
+    )
