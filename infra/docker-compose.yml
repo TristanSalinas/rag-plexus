@@ -1,0 +1,78 @@
+# rag-plexus services. Two separate stacks: Python ETL (crawler + processor) and
+# the Node/Astro web tier (astro-ui). Postgres+pgvector is the shared store.
+#
+# Run from the repo root:
+#   docker compose -f infra/docker-compose.yml build
+#   docker compose -f infra/docker-compose.yml up astro-ui           # -> http://localhost:4321
+#   docker compose -f infra/docker-compose.yml run --rm crawler      # one-shot crawl
+#   docker compose -f infra/docker-compose.yml run --rm processor    # one-shot extract+chunk+embed
+# ...or `cd infra && docker compose <cmd>`.
+name: rag-plexus
+
+# Shared config for the two Python ETL services (same image, differ by command).
+# Only `crawler` declares `build` (to avoid two services racing to export the
+# same image tag); `processor` reuses the resulting `rag-plexus-etl` image.
+x-etl: &etl
+  image: rag-plexus-etl
+  profiles: [etl]          # not started by `up`; run on demand (one-shot / cron)
+  env_file:
+    - .env
+  environment:
+    - DATABASE_URL=postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@pg:5432/${POSTGRES_DB:-rag}
+  volumes:
+    - ../etl:/app          # live code (deps are installed in the image)
+    - ../data:/data        # crawler writes raw/, processor reads it + writes chunks.jsonl
+
+services:
+  pg:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-rag}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-rag}
+      - POSTGRES_DB=${POSTGRES_DB:-rag}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./docker/init-db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rag} -d ${POSTGRES_DB:-rag}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  astro-ui:
+    build:
+      context: ../ui
+      dockerfile: Dockerfile
+    depends_on:
+      pg:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # Service-DNS host overrides the localhost DATABASE_URL in .env (host-only).
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD:-rag}@pg:5432/${POSTGRES_DB:-rag}
+      - HOST=0.0.0.0
+    ports:
+      - "4321:4321"
+    volumes:
+      - ../ui:/app          # ui's own node_modules lives here (bind-mounted for IDE completion)
+
+  crawler:
+    <<: *etl
+    build:
+      context: ../etl
+      dockerfile: Dockerfile
+    command: ["python", "-m", "etl.crawl"]
+
+  processor:
+    <<: *etl
+    depends_on:
+      pg:
+        condition: service_healthy
+    command: ["python", "-m", "etl.process"]
+
+volumes:
+  pg-data:

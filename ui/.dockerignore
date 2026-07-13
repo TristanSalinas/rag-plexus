@@ -1,0 +1,6 @@
+# Only docker-entrypoint.sh is COPY'd into the image; source is bind-mounted at
+# runtime. Keep the build context minimal.
+node_modules
+.astro
+dist
+*.log
