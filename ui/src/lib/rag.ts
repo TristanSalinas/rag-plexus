@@ -26,9 +26,9 @@ export interface Answer {
   stream: ReturnType<Anthropic["messages"]["stream"]>;
 }
 
-export async function getAnswer(query: string): Promise<Answer> {
-  const sources = await retrieve(query, TOP_K);
-  const stream = getAnthropic().messages.stream({
+/** Start a streamed Claude completion for a query given already-retrieved context. */
+export function generate(query: string, sources: RetrievedChunk[]): Answer["stream"] {
+  return getAnthropic().messages.stream({
     model: MODEL,
     max_tokens: MAX_TOKENS,
     // Sonnet 5: no temperature/top_p (400 if sent); disable thinking so tokens
@@ -37,5 +37,9 @@ export async function getAnswer(query: string): Promise<Answer> {
     system: SYSTEM_PROMPT,
     messages: [{ role: "user", content: buildUserMessage(query, sources) }],
   });
-  return { sources, stream };
+}
+
+export async function getAnswer(query: string): Promise<Answer> {
+  const sources = await retrieve(query, TOP_K);
+  return { sources, stream: generate(query, sources) };
 }

@@ -8,4 +8,8 @@ export default defineConfig({
   output: 'server',
   adapter: node({ mode: 'standalone' }),
   integrations: [react()],
+  // Dev server runs in a container reachable by other services via its DNS name
+  // (e.g. http://astro-ui:4321). Vite blocks unknown Host headers by default;
+  // allow any host for the local dev server.
+  vite: { server: { allowedHosts: true } },
 });

@@ -1,5 +1,5 @@
 ---
-// Chat UI page — the ChatWidget island is wired in during Phase 6.
+import ChatWidget from "../components/ChatWidget.tsx";
 ---
 
 <!doctype html>
@@ -7,12 +7,140 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>RAG Chatbot</title>
+    <title>Assistant CPTS Nord Velay Forez</title>
   </head>
   <body>
     <main>
-      <h1>RAG Chatbot</h1>
-      <p>Chat UI arrives in Phase 6.</p>
+      <header class="page__header">
+        <h1>Assistant CPTS Nord Velay Forez</h1>
+        <p>Réponses basées uniquement sur le contenu du site, avec les sources citées.</p>
+      </header>
+      <ChatWidget client:load />
     </main>
+
+    <style is:global>
+      :root {
+        --bg: #f4f6f8;
+        --panel: #ffffff;
+        --border: #e2e8f0;
+        --accent: #1d6fb8;
+        --accent-contrast: #ffffff;
+        --user-bubble: #1d6fb8;
+        --assistant-bubble: #f1f5f9;
+        --text: #1e293b;
+        --muted: #64748b;
+        --error: #b91c1c;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 1.5rem 1rem 2rem;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      .page__header h1 { font-size: 1.4rem; margin: 0 0 0.25rem; }
+      .page__header p { margin: 0 0 1rem; color: var(--muted); font-size: 0.9rem; }
+
+      .chat {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .chat__messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+      }
+      .chat__empty { color: var(--muted); text-align: center; margin: auto; max-width: 32ch; }
+
+      .msg { display: flex; flex-direction: column; gap: 0.35rem; max-width: 85%; }
+      .msg--user { align-self: flex-end; align-items: flex-end; }
+      .msg--assistant { align-self: flex-start; align-items: flex-start; }
+      .msg__bubble {
+        padding: 0.6rem 0.85rem;
+        border-radius: 12px;
+        overflow-wrap: anywhere;
+        line-height: 1.45;
+      }
+      .msg--user .msg__bubble { background: var(--user-bubble); color: var(--accent-contrast); }
+      .msg--assistant .msg__bubble { background: var(--assistant-bubble); }
+      .msg__text { white-space: pre-wrap; }
+      .msg__typing { color: var(--muted); }
+      .msg__error { color: var(--error); display: block; }
+
+      /* rendered markdown (assistant answers) */
+      .md > *:first-child { margin-top: 0; }
+      .md > *:last-child { margin-bottom: 0; }
+      .md p { margin: 0.4rem 0; }
+      .md ul, .md ol { margin: 0.4rem 0; padding-left: 1.25rem; }
+      .md li { margin: 0.15rem 0; }
+      .md h1, .md h2, .md h3, .md h4 { margin: 0.6rem 0 0.3rem; line-height: 1.25; }
+      .md h1 { font-size: 1.15rem; } .md h2 { font-size: 1.05rem; } .md h3 { font-size: 1rem; }
+      .md a { color: var(--accent); }
+      .md code {
+        background: rgba(15, 23, 42, 0.08);
+        padding: 0.05rem 0.3rem;
+        border-radius: 4px;
+        font-size: 0.9em;
+      }
+      .md pre {
+        background: rgba(15, 23, 42, 0.08);
+        padding: 0.6rem 0.75rem;
+        border-radius: 8px;
+        overflow-x: auto;
+      }
+      .md pre code { background: none; padding: 0; }
+      .md blockquote {
+        margin: 0.4rem 0;
+        padding-left: 0.75rem;
+        border-left: 3px solid var(--border);
+        color: var(--muted);
+      }
+      .md table { border-collapse: collapse; margin: 0.4rem 0; }
+      .md th, .md td { border: 1px solid var(--border); padding: 0.25rem 0.5rem; }
+
+      .msg__sources { list-style: none; margin: 0; padding: 0 0.25rem; font-size: 0.8rem; }
+      .msg__sources li { margin: 0.1rem 0; }
+      .msg__sources a { color: var(--accent); text-decoration: none; }
+      .msg__sources a:hover { text-decoration: underline; }
+
+      .chat__form { display: flex; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
+      .chat__input {
+        flex: 1;
+        resize: none;
+        font: inherit;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        max-height: 8rem;
+      }
+      .chat__input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+      .chat__send {
+        font: inherit;
+        padding: 0 1.1rem;
+        border: none;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-contrast);
+        cursor: pointer;
+      }
+      .chat__send:disabled { opacity: 0.5; cursor: not-allowed; }
+    </style>
   </body>
 </html>
