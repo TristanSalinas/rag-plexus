@@ -13,6 +13,7 @@ to data/raw/. Strategy:
 """
 from __future__ import annotations
 
+import argparse
 import gzip
 import hashlib
 import json
@@ -147,8 +148,29 @@ def collect_sitemap_urls(client: httpx.Client, sitemap_urls: list[str], base_hos
 # --------------------------------------------------------------------------- #
 # persistence
 # --------------------------------------------------------------------------- #
+def _raw_filename(url: str) -> str:
+    return hashlib.sha1(url.encode("utf-8")).hexdigest()[:16] + ".json"
+
+
+def prune_raw(raw_dir: str, kept_urls: set[str]) -> int:
+    """Delete raw files whose URL was NOT crawled this run (pages removed from
+    the site). Only safe after an uncapped crawl covering the full set."""
+    keep = {_raw_filename(u) for u in kept_urls}
+    removed = 0
+    for path in glob_json(raw_dir):
+        if os.path.basename(path) not in keep:
+            os.remove(path)
+            removed += 1
+    return removed
+
+
+def glob_json(raw_dir: str) -> list[str]:
+    import glob
+    return glob.glob(os.path.join(raw_dir, "*.json"))
+
+
 def save_page(raw_dir: str, url: str, status: int, content_type: str, html: str) -> str:
-    name = hashlib.sha1(url.encode("utf-8")).hexdigest()[:16] + ".json"
+    name = _raw_filename(url)
     path = os.path.join(raw_dir, name)
     record = {
         "url": url,
@@ -279,6 +301,14 @@ def crawl(settings: Settings) -> CrawlStats:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(prog="etl.crawl")
+    parser.add_argument(
+        "--prune",
+        action="store_true",
+        help="delete raw files for pages not seen this run (removed pages)",
+    )
+    args = parser.parse_args()
+
     settings = load_settings(require_site=True)
     print(f"[crawler] target site : {settings.site_url}")
     print(f"[crawler] limits      : max_depth={settings.crawl_max_depth} "
@@ -289,6 +319,13 @@ def main() -> None:
     stats = crawl(settings)
     elapsed = time.time() - t0
 
+    pruned = 0
+    if args.prune:
+        if stats.saved > 0:
+            pruned = prune_raw(settings.raw_dir, set(stats.saved_urls))
+        else:
+            print("[crawler] --prune skipped: 0 pages saved this run (crawl may have failed)")
+
     print("\n[crawler] ===== summary =====")
     print(f"[crawler] strategy       : {'sitemap' if stats.sitemap_used else 'link-following'}")
     print(f"[crawler] pages saved    : {stats.saved}  -> {settings.raw_dir}")
@@ -296,6 +333,8 @@ def main() -> None:
     print(f"[crawler] skipped robots : {stats.skipped_robots}")
     print(f"[crawler] skipped non-html/4xx : {stats.skipped_non_html}")
     print(f"[crawler] errors         : {stats.errors}")
+    if args.prune:
+        print(f"[crawler] pruned (removed pages) : {pruned}")
     print(f"[crawler] elapsed        : {elapsed:.1f}s")
 
 

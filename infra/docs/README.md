@@ -60,6 +60,29 @@ docker compose -f infra/docker-compose.yml down
 
 Tip: `cd infra` first to drop the `-f infra/docker-compose.yml` from every command.
 
+## Refreshing the data
+
+Re-run the whole pipeline against the live site and reconcile the vector store:
+
+```
+bash infra/refresh.sh
+```
+
+It runs **crawl (with `--prune`) → extract + chunk → embed**, and is **idempotent**:
+- unchanged pages are skipped (per-page SHA-256 content hash);
+- pages **removed** from the site are deleted from `data/raw/` (`crawler --prune`) and
+  from Postgres (`embed` deletes chunks whose URL is no longer in `chunks.jsonl`);
+- only changed/new pages are re-embedded.
+
+Equivalent manual steps:
+
+```
+docker compose -f infra/docker-compose.yml run --rm crawler   python -m etl.crawl --prune
+docker compose -f infra/docker-compose.yml run --rm processor python -m etl.process --steps chunk,embed
+```
+
+Not a hosted cron yet — schedule `infra/refresh.sh` with your OS scheduler (cron / Task Scheduler) if you want it periodic.
+
 ## Environment variables
 
 See `infra/.env.example`. Inside the compose network the app/ETL reach Postgres

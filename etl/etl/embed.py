@@ -100,10 +100,20 @@ def run(settings: Settings) -> None:
                 )
                 inserted += 1
 
+    # Reconcile removed pages: delete pg chunks whose URL is no longer present in
+    # chunks.jsonl (pages deleted from the site). chunks.jsonl is the full desired
+    # state — the processor regenerates it from all raw pages each run.
+    removed_pages = 0
+    kept_urls = list(by_url.keys())
+    if kept_urls:
+        cur = conn.execute("DELETE FROM chunks WHERE NOT (url = ANY(%s))", (kept_urls,))
+        removed_pages = cur.rowcount or 0
+
     (db_rows,) = conn.execute("SELECT count(*) FROM chunks").fetchone()
     print("\n[embed] ===== summary =====")
     print(f"[embed] chunks in jsonl : {total_chunks}")
     print(f"[embed] chunks inserted : {inserted}")
+    print(f"[embed] chunks removed  : {removed_pages} (pages no longer on the site)")
     print(f"[embed] rows in pg      : {db_rows}")
     print(f"[embed] elapsed         : {time.time() - t0:.1f}s")
 

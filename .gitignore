@@ -19,6 +19,7 @@ dist/
 
 # crawled data & pipeline artifacts
 data/
+.claude/
 
 # logs
 *.log
