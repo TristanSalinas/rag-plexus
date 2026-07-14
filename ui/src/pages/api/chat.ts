@@ -6,7 +6,7 @@
 //   {"type":"error","error":"..."}
 import type { APIRoute } from "astro";
 import { retrieve } from "../../lib/retrieval";
-import { generate } from "../../lib/rag";
+import { answerStream } from "../../lib/rag";
 
 export const prerender = false;
 
@@ -48,37 +48,8 @@ export const POST: APIRoute = async ({ request }) => {
     return jsonError(503, "Retrieval failed (is the database / embeddings service up?)");
   }
 
-  // --- stream the answer as NDJSON ---
-  const encoder = new TextEncoder();
-  const readable = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-      try {
-        send({
-          type: "sources",
-          sources: sources.map((s) => ({
-            url: s.metadata.url,
-            title: s.metadata.title,
-            section: s.metadata.section,
-            distance: s.distance,
-          })),
-        });
-
-        const stream = generate(message, sources);
-        stream.on("text", (text: string) => send({ type: "delta", text }));
-        await stream.finalMessage();
-
-        send({ type: "done" });
-      } catch (err) {
-        console.error("[api/chat] generation failed:", err);
-        send({ type: "error", error: err instanceof Error ? err.message : "generation failed" });
-      } finally {
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(readable, {
+  // --- stream the answer as NDJSON (RxJS Observable -> ReadableStream) ---
+  return new Response(answerStream(message, sources), {
     headers: {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-cache",

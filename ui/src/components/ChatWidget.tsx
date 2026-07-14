@@ -2,19 +2,13 @@ import { useState, useRef, useEffect, type KeyboardEvent } from "react";
 import type { Subscription } from "rxjs";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { chatStream$, type Source } from "../lib/chat-stream";
-
-interface Message {
-  role: "user" | "assistant";
-  content: string;
-  sources?: Source[];
-  error?: string;
-}
+import { chatStream$ } from "../lib/chat-stream";
+import type { Message, WireSource } from "../lib/types";
 
 /** Unique sources by URL, preserving order (already sorted best-first). */
-function uniqueSources(sources: Source[]): Source[] {
+function uniqueSources(sources: WireSource[]): WireSource[] {
   const seen = new Set<string>();
-  const out: Source[] = [];
+  const out: WireSource[] = [];
   for (const s of sources) {
     if (seen.has(s.url)) continue;
     seen.add(s.url);

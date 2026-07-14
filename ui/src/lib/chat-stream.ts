@@ -1,19 +1,7 @@
 // Browser-side helper: POST to /api/chat and expose the NDJSON stream as an
 // RxJS Observable of parsed events. Unsubscribing aborts the fetch.
 import { Observable } from "rxjs";
-
-export interface Source {
-  url: string;
-  title: string;
-  section: string;
-  distance: number;
-}
-
-export type ChatEvent =
-  | { type: "sources"; sources: Source[] }
-  | { type: "delta"; text: string }
-  | { type: "done" }
-  | { type: "error"; error: string };
+import type { ChatEvent } from "./types";
 
 export function chatStream$(message: string): Observable<ChatEvent> {
   return new Observable<ChatEvent>((subscriber) => {
