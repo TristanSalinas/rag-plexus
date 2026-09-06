@@ -1,12 +1,12 @@
-# rag-plexus — running the project
+# rag-plexus, running the project
 
 A RAG chatbot that answers questions from the crawled content of a website
 (target: `SITE_URL` in `infra/.env`). Everything runs in Docker.
 
 Two separate stacks fill and serve a shared Postgres+pgvector database:
 
-- **Python ETL** (`etl/`) — `crawler` + `processor` services (one-shot / cron).
-- **Node/Astro web tier** (`ui/`) — `astro-ui` service (UI + `/api/chat`).
+- **Python ETL** (`etl/`) : `crawler` + `processor` services (one-shot / cron).
+- **Node/Astro web tier** (`ui/`) : `astro-ui` service (UI + `/api/chat`).
 
 ## Layout
 
